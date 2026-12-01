@@ -1,12 +1,11 @@
 /* engined.c — 原生常驻服务：在 Linux 进程里装载微信输入法引擎，对前端提供会话。
  *
- * 对前端说的是现有插件已经会的协议（wetype.commands 的子集，见 docs/architecture.md），
- * 帧格式和 Wine 栈的 bridge 一样：uint32 LE 长度 + 负载，连接建立后服务先发 "PID:<n>"。
- * fcitx5 插件优先连 Unix socket，连不上再连 Wine 栈的 TCP 17890。
+ * 对前端说的是 wetype.commands 的子集（见 docs/architecture.md），
+ * 帧格式为 uint32 LE 长度 + protobuf 负载，连接建立后服务先发 "PID:<n>"。
  *
  * 监听：
  *   Unix socket  $XDG_RUNTIME_DIR/minime/engine.sock（目录 0700，只接受同一用户）
- *   TCP          127.0.0.1:$MINIME_TCP_PORT（可选，默认关闭。给只会 TCP 的旧插件和测试用；
+ *   TCP          127.0.0.1:$MINIME_TCP_PORT（可选，默认关闭，仅供测试；
  *                本机任何用户都能连 TCP 回环端口，所以不默认开）
  *
  * 一条连接 = 一个引擎会话。引擎的结果在它自己的线程里经监听回调送来，

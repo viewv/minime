@@ -1,12 +1,10 @@
 // fcitx5-minime — MinIME 的 fcitx5 前端：用微信输入法引擎打字（异步版）
 //
-// 链路（优先）: fcitx5 --Unix socket--> minime-engined（原生进程装载 libwxhld）
+// 链路: fcitx5 --Unix socket--> minime-engined（原生进程装载 libwxhld）
 //   socket 路径 $XDG_RUNTIME_DIR/minime/engine.sock
-// 链路（回退）: fcitx5 --TCP 127.0.0.1:17890--> bridge.exe(Wine) --命名管道--> wetype_server --> libwxhld
-// 两条链路说同一个协议，帧格式相同。
 //
 // 协议与编码见 docs/architecture.md。要点:
-//  - 会话绑定 TCP/管道连接；bridge 先发 "PID:<n>"，app_info.process_id 必须用它
+//  - 会话绑定 Unix socket 连接；服务端建连后先发 "PID:<n>"，app_info.process_id 必须用它
 //  - 响应异步到达 -> 用 fcitx5 事件循环的 IO 事件读取，keyEvent 不阻塞
 //  - SELECT_CANDIDATE 必须带 commit=CandidateWord{value,id}
 #include <fcitx-config/configuration.h>
@@ -33,9 +31,7 @@
 #include <fcitx-utils/trackableobject.h>
 #include <fcitx/text.h>
 
-#include <arpa/inet.h>
 #include <fcntl.h>
-#include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -133,12 +129,11 @@ struct EngineReply {
     bool hasMore = false;  // 候选后面还有（原生服务的自定义字段 3），翻到末尾时要
 };
 
-// ---------------- bridge 客户端（异步读） ----------------
+// ---------------- minime-engined 客户端（异步读） ----------------
 class Bridge {
 public:
     ~Bridge() { disconnect(); }
     int fd() const { return fd_; }
-    bool native() const { return native_; }
     bool connected() const { return fd_ >= 0; }
 
     // 同步部分只做连接与握手（一次性，等待极短）；之后由事件循环读
@@ -147,8 +142,7 @@ public:
         const auto now = std::chrono::steady_clock::now();
         if (hasLastFail_ && now - lastFail_ < std::chrono::milliseconds(500))
             return false;
-        native_ = connectUnix();
-        if (!native_) {
+        if (!connectUnix()) {
             lastFail_ = now;
             hasLastFail_ = true;
             return false;
@@ -302,7 +296,6 @@ private:
     }
 
     int fd_ = -1;
-    bool native_ = false;
     uint32_t pid_ = 0;
     bool hasLastFail_ = false;
     std::chrono::steady_clock::time_point lastFail_;
@@ -611,6 +604,10 @@ bool isHan(uint32_t c) {
 bool isAsciiAlpha(uint32_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 bool isAsciiDigit(uint32_t c) { return c >= '0' && c <= '9'; }
 
+// 小键盘（KP_0..KP_9、KP_Decimal、KP_Add 等）：用来输入数字和算式，永远出原字符、不换成中文标点
+// （之前 KP_Decimal 按主键盘的句号处理，中文标点模式下出「。」）
+bool isKeypad(fcitx::KeySym sym) { return sym >= FcitxKey_KP_Space && sym <= FcitxKey_KP_Equal && sym != FcitxKey_KP_Enter; }
+
 bool endsWith(const std::string &s, const std::string &t) {
     return s.size() >= t.size() && s.compare(s.size() - t.size(), t.size(), t) == 0;
 }
@@ -858,6 +855,12 @@ public:
             } else if (sym >= FcitxKey_1 && sym <= FcitxKey_9) {
                 if (int(sym - FcitxKey_1) < pageSize_)
                     selectCandidate(currentPage() * pageSize_ + int(sym - FcitxKey_1));
+            } else if (sym >= FcitxKey_KP_1 && sym <= FcitxKey_KP_9) {
+                if (int(sym - FcitxKey_KP_1) < pageSize_)   // 小键盘数字和主键盘一样选词（之前被吞掉）
+                    selectCandidate(currentPage() * pageSize_ + int(sym - FcitxKey_KP_1));
+            } else if (isKeypad(sym)) {
+                // 小键盘的 . + - * / 等：先上屏当前候选，后面跟原字符（不换成中文标点）
+                if (uni >= 0x20 && uni < 0x7f) finishWithPunct(std::string(1, char(uni)));
             } else if (sym == FcitxKey_space) {
                 selectCandidate(focused_);
             } else if (sym == FcitxKey_Return || sym == FcitxKey_KP_Enter) {
@@ -900,8 +903,8 @@ public:
             return;
         }
         // 数字、空格、回车、退格、方向键等原样交给应用；标点换成中文标点（英文标点模式下也原样交给应用）
-        if (isAsciiDigit(uni)) {
-            passThrough(keyEvent, ic);  // 汉字后面直接打数字：按开关补空格
+        if (isAsciiDigit(uni) || isKeypad(sym)) {
+            passThrough(keyEvent, ic);  // 汉字后面直接打数字：按开关补空格；小键盘一律原样
             return;
         }
         if (*config_.asciiPunct) {
@@ -972,7 +975,7 @@ public:
     // 服务合成的候选（常用语、日期时间）服务那边忽略，整句候选只在这次组合里不再出
     bool canBlock(int index) const { return index >= 0 && index < int(candidates_.size()); }
     void blockByIndex(int index) {
-        if (!canBlock(index) || !ensureConnected() || !bridge_.native()) return;
+        if (!canBlock(index) || !ensureConnected()) return;
         const Candidate cand = candidates_[index];
         std::string cw;
         putBytesField(cw, 1, cand.value);
@@ -1305,12 +1308,12 @@ private:
         return true;
     }
 
-    // 让引擎丢掉当前组合。原生服务认 ESC；官方 server 不认（会当成字符插进去），只能断开重连
+    // 让引擎丢掉当前组合：发 ESC 并读掉返回的空预编辑/空候选，避免迟到帧污染新组合
     void resetEngine() {
         discarding_ = true;
         punctAfter_.clear();
         waitIdle(100);
-        if (bridge_.connected() && bridge_.native()) {
+        if (bridge_.connected()) {
             sendKey(0, 10);
             waitIdle(100);          // 把 ESC 之后的空预编辑/空候选读掉，免得晚到的帧又把组合带回来
         } else {
@@ -1322,7 +1325,7 @@ private:
     // 处理一帧响应；返回 false 表示不是有意义的帧
     void handleReply(EngineReply &rep) {
         if (rep.type == 1) {
-            if (!bridge_.native() && inflight_ > 0) inflight_--;   // 原生服务总是在后面附带一帧 RESP_PENDING
+            // inflight_ 仅在 RESP_PENDING(type=3) 递减：minime-engined 在上屏后会附带一帧 RESP_PENDING
             if (!discarding_ && ic_ && !rep.emit.empty()) commit(ic_, rep.emit + punctAfter_);
             punctAfter_.clear();
             candidates_.clear();
@@ -1469,7 +1472,7 @@ private:
         putBytesField(det, 112, before);
         putBytesField(det, 113, after);
         putVarintField(det, 114, 0);
-        if (bridge_.native()) putVarintField(det, 303, priv ? 1 : 0);   // 自定义；Wine 栈不认，不发
+        putVarintField(det, 303, priv ? 1 : 0);
         std::string v1;
         putBytesField(v1, 1, det);
         putBytesField(v1, 2, bridge_.appInfo());
@@ -1535,10 +1538,10 @@ private:
         updateUi();
     }
 
-    // 向原生服务要后面的候选（自定义命令 201）；page >= 0 时回复到了翻到这一页
+    // 向引擎服务要后面的候选（自定义命令 201）；page >= 0 时回复到了翻到这一页
     void requestMore(int page) {
         if (page >= 0) wantPage_ = page;
-        if (moreInflight_ || !bridge_.connected() || !bridge_.native()) return;
+        if (moreInflight_ || !bridge_.connected()) return;
         std::string det;
         putVarintField(det, 1, 201);
         std::string v1;
@@ -1610,7 +1613,7 @@ private:
         return scheme() == 1 && (id == 1 || id == 2 || id == 6);
     }
 
-    // 配置变了：页大小本地用；模糊音、繁体、整句候选发给服务（自定义命令 202，Wine 栈不认，不发）
+    // 配置变了：页大小本地用；模糊音、繁体、整句候选与输入方案等选项发给服务（自定义命令 202）
     void applyConfig() {
         pageSize_ = *config_.pageSize;
         if (!*config_.shiftToggle) {
@@ -1624,7 +1627,7 @@ private:
     }
 
     void sendConfig() {
-        if (!bridge_.connected() || !bridge_.native()) return;
+        if (!bridge_.connected()) return;
         std::string det;
         putVarintField(det, 1, 202);
         putVarintField(det, 300, fuzzyMask(*config_.fuzzy));
