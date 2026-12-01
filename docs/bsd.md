@@ -149,7 +149,7 @@ pkill minime-engined; minime-engined
 
 关闭云输入：把 `CloudInput` 改回 `False`（或删掉 `Enabled=True`）。
 
-隐私边界和 Linux 一致：上屏文字、拼音的上报以及日志上报在引擎里一直被拦截；见 [privacy](privacy.md)。
+关于联网功能会把哪些数据发给服务器，见 [privacy](privacy.md)。
 
 BSD 上的限制：剪贴板同步依赖 `wl-clipboard`（Wayland），X11 下不工作；其余联网功能不受影响。
 

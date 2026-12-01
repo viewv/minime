@@ -3,7 +3,7 @@
 # 构建时 cargo 要联网取依赖；Rust 需要较新的 stable（发行版自带的太旧时用 rustup）。
 
 Name:           minime
-Version:        0.2.1
+Version:        0.2.2
 Release:        1%{?dist}
 Summary:        Native Linux fcitx5 input method running the WeType engine
 License:        MPL-2.0
@@ -70,6 +70,8 @@ fi
 %{_datadir}/applications/minime-settings.desktop
 
 %changelog
+* Tue Dec 01 2026 MinIME contributors - 0.2.2-1
+- Keypad keys always type their own characters (keypad . no longer becomes the Chinese full stop); keypad digits select candidates while typing pinyin
 * Thu Nov 19 2026 MinIME contributors - 0.2.1-1
 - Fix candidate focus reset on typing/backspace and add 256-slot LRU cache for whole-sentence decoding
 - Add generic subgroup matmul shader and Vulkan 1.1+ capability checks for Intel iGPUs and variable-subgroup GPUs

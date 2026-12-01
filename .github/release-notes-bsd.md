@@ -4,13 +4,13 @@
 >
 > **Experimental FreeBSD Build**: This pre-release is built from the `exp/bsd` branch for **FreeBSD / GhostBSD amd64 (x86-64)** only.
 
-## 本版说明（0.2.1-bsd.1）
+## 本版说明（0.2.2-bsd.1）
 
-这是 MinIME 首个 FreeBSD 实验版本，基于 MinIME 0.2.1：
+同步主线 MinIME 0.2.2 更新：
 
-- **PE 装载器与 Win32 兼容层适配 FreeBSD amd64**：支持 `amd64_set_gsbase`、`_umtx_op`（替代 Linux futex）、FreeBSD libc 内置 jemalloc、`sysctlbyname` / `arc4random_buf`、`F_KINFO`、`SHM_ANON` 与 W^X 安全的 thunk/切页。
-- **核心组件与服务适配**：`minime-engined`（含整句模型 CPU AVX2 与 Vulkan 动态加载）、`fcitx5-minime` 插件、`minime-netd`（云输入与同步）、`minime-asrd`（离线语音，支持 SoX `rec` OSS 录音回退）均已适配 `getpeereid` 与无 `/proc`、无 `systemd` 环境。
-- **已在 GhostBSD（FreeBSD amd64，X11 + MATE）实机验证**：引擎装载、整句候选（CPU AVX2）、fcitx5 桌面打字与 `minime-netd` 云输入。
+- **小键盘按键处理修复**：中文标点模式下小键盘按键（含 XKB `kpdl` 映射下产生普通 `period` / `comma` 的物理小键盘键）不再转换成中文标点；组合中小键盘数字键 `1`–`9` 正常选词，其余小键盘符号先上屏当前候选再跟原字符。
+- **代码清理**：移除已冻结的旧 Wine 桥接残余代码与脚本。
+- **FreeBSD amd64 实验适配**：包含原生 PE 装载器与 Win32 兼容层、`minime-engined`（含整句模型 CPU AVX2 与 Vulkan 动态加载）、`fcitx5-minime` 插件、`minime-netd`（云输入与同步）与 `minime-asrd`（离线语音，支持 SoX `rec` OSS 录音回退）。
 
 ### 已知限制
 
@@ -23,8 +23,8 @@
 
 | 目标系统 | 原生 `.pkg`（推荐） | 通用压缩包 `.tar.xz` |
 |---|---|---|
-| FreeBSD 14 / GhostBSD (amd64) | `minime-0.2.1_freebsd14_amd64.pkg` | `minime-0.2.1_freebsd14_amd64.tar.xz` |
-| FreeBSD 15 (amd64) | `minime-0.2.1_freebsd15_amd64.pkg` | `minime-0.2.1_freebsd15_amd64.tar.xz` |
+| FreeBSD 14 / GhostBSD (amd64) | `minime-0.2.2_freebsd14_amd64.pkg` | `minime-0.2.2_freebsd14_amd64.tar.xz` |
+| FreeBSD 15 (amd64) | `minime-0.2.2_freebsd15_amd64.pkg` | `minime-0.2.2_freebsd15_amd64.tar.xz` |
 
 软件包只包含 MinIME 自己的程序，只支持 amd64。`SHA256SUMS` 是各文件的校验值。
 
@@ -34,10 +34,10 @@
 
    ```sh
    # 安装 MinIME（FreeBSD 14 / GhostBSD 示例；FreeBSD 15 请换用 freebsd15 包）
-   sudo pkg install ./minime-0.2.1_freebsd14_amd64.pkg
+   sudo pkg install ./minime-0.2.2_freebsd14_amd64.pkg
    # 如果因 GhostBSD / 仓库 ABI 差异不方便用 pkg，也可以先装依赖再直接解压：
    # sudo pkg install fcitx5 python3 7-zip curl
-   # sudo tar -C / -xf minime-0.2.1_freebsd14_amd64.tar.xz
+   # sudo tar -C / -xf minime-0.2.2_freebsd14_amd64.tar.xz
 
    # 建议安装的界面、输入模块和中文字体
    sudo pkg install fcitx5-configtool fcitx5-gtk3 noto-sans-sc noto-emoji

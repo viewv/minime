@@ -1,6 +1,5 @@
-# 直连宿主（Windows 版和 Linux 原生版）与 TCP⇄命名管道桥
-#   make          同 make native：Linux 原生版 engined 和调试工具（链接 loader/ 的原生装载器）
-#   make wine     Windows 版 host.exe、bridge.exe（旧的 Wine 方案用，需要 mingw-w64-gcc）
+# 原生引擎服务（engined）与调试工具（链接 loader/ 的原生 PE 装载器）
+#   make          同 make native：构建 engined、userdata、e2e_cli、e2e_test（以及存在的 host）
 UNAME_S := $(shell uname -s)
 ifeq ($(origin CC),default)
   ifeq ($(UNAME_S),Linux)
@@ -9,24 +8,10 @@ ifeq ($(origin CC),default)
     CC := cc
   endif
 endif
-CROSS   ?= x86_64-w64-mingw32-
-# Windows 版的编译器。不叫 CC：环境里有 CC 时（rpmbuild 会设）make 会把它导出给 loader 的原生构建
-WINCC   := $(CROSS)gcc
-WINCFLAGS := -O2 -Wall -Wextra -std=gnu11
 BUILD   := ../build
 HDRS    := wxime.h sesscfg_official.h platform.h
 
 all: native
-
-wine: $(BUILD)/host.exe $(BUILD)/bridge.exe
-
-$(BUILD)/host.exe: host.c $(HDRS) iat_trace.h
-	mkdir -p $(BUILD)
-	$(WINCC) $(WINCFLAGS) -o $@ host.c
-
-$(BUILD)/bridge.exe: bridge.c
-	mkdir -p $(BUILD)
-	$(WINCC) $(WINCFLAGS) -o $@ bridge.c -lws2_32
 
 NCFLAGS := $(CFLAGS) -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -std=gnu11
 LOADER  := $(BUILD)/native/pe.o $(BUILD)/native/kernel32.o $(BUILD)/native/files.o $(BUILD)/native/stub.o
@@ -106,4 +91,4 @@ native: $(NATIVE_BINS)
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all native wine clean loader_objs
+.PHONY: all native clean loader_objs
