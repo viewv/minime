@@ -1,0 +1,70 @@
+name: 问题反馈 / Bug report
+description: 打字、候选、语音、设置程序、安装等方面的问题
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢反馈！最有用的是**诊断信息**：打开「MinIME 设置 → 关于 → 反馈问题」，点「复制」，粘贴到下面。
+        它包含版本、系统、键盘布局、服务状态和最近的日志，已经去掉用户名、主机名和设备标识。
+        Thanks! The most useful part is the diagnostics: MinIME Settings → 关于 (About) → 复制诊断信息 (Copy), then paste below.
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述 / What happened
+      description: 发生了什么，你期望的是什么
+      placeholder: 例如：中文标点模式下，小键盘的 . 输出了「。」，期望是「.」
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 在哪个程序里、按了哪些键；偶尔出现还是每次都出现
+      placeholder: |
+        1. 在 Kate 里切换到 MinIME
+        2. 按小键盘的 Del/.
+        3. ……
+    validations:
+      required: true
+  - type: dropdown
+    id: distro
+    attributes:
+      label: 发行版 / Distribution
+      options:
+        - Arch Linux / CachyOS / Manjaro 等
+        - Debian 13
+        - Ubuntu 26.10
+        - Fedora 44
+        - 其他（在描述里写明）
+    validations:
+      required: true
+  - type: dropdown
+    id: desktop
+    attributes:
+      label: 桌面 / Desktop
+      options:
+        - KDE Plasma（Wayland）
+        - KDE Plasma（X11）
+        - GNOME（Wayland）
+        - GNOME（X11）
+        - 其他（在描述里写明）
+    validations:
+      required: true
+  - type: textarea
+    id: diag
+    attributes:
+      label: 诊断信息 / Diagnostics
+      description: 「MinIME 设置 → 关于 → 反馈问题 → 复制」后粘贴到这里。设置程序打不开时，至少写上 MinIME 和 fcitx5 的版本
+      render: markdown
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认 / Checklist
+      options:
+        - label: 我用的是 [最新版本](https://github.com/viewv/minime/releases)，问题仍然存在
+          required: false
+        - label: 我搜索过已有的 Issue，没有重复
+          required: false

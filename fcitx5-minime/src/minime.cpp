@@ -26,6 +26,7 @@
 #include <fcitx-utils/event.h>
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/log.h>
+#include <fcitx-utils/misc.h>
 #include <fcitx-utils/keysym.h>
 #include <fcitx-utils/textformatflags.h>
 #include <fcitx-utils/trackableobject.h>
@@ -605,8 +606,22 @@ bool isAsciiAlpha(uint32_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c 
 bool isAsciiDigit(uint32_t c) { return c >= '0' && c <= '9'; }
 
 // 小键盘（KP_0..KP_9、KP_Decimal、KP_Add 等）：用来输入数字和算式，永远出原字符、不换成中文标点
-// （之前 KP_Decimal 按主键盘的句号处理，中文标点模式下出「。」）
-bool isKeypad(fcitx::KeySym sym) { return sym >= FcitxKey_KP_Space && sym <= FcitxKey_KP_Equal && sym != FcitxKey_KP_Enter; }
+// （之前 KP_Decimal 按主键盘的句号处理，中文标点模式下出「。」）。
+// 先看 keysym；但 XKB 的 kpdl(dotoss/commaoss/momayyezoss) 让小键盘 Del/. 键产生普通的 period / comma，
+// keysym 上和主键盘一样，所以再看物理键码（X 键码 = evdev 键码 + 8，和布局无关）。小键盘回车照常。
+bool isKeypad(const fcitx::Key &key) {
+    const auto sym = key.sym();
+    if (sym == FcitxKey_KP_Enter) return false;
+    if (sym >= FcitxKey_KP_Space && sym <= FcitxKey_KP_Equal) return true;
+    switch (key.code()) {
+    case 55 + 8: case 71 + 8: case 72 + 8: case 73 + 8: case 74 + 8: case 75 + 8: case 76 + 8:
+    case 77 + 8: case 78 + 8: case 79 + 8: case 80 + 8: case 81 + 8: case 82 + 8: case 83 + 8:
+    case 98 + 8: case 117 + 8: case 121 + 8:   // KPASTERISK、KP7..KPDOT、KPSLASH、KPEQUAL、KPCOMMA
+        return true;
+    default:
+        return false;
+    }
+}
 
 bool endsWith(const std::string &s, const std::string &t) {
     return s.size() >= t.size() && s.compare(s.size() - t.size(), t.size(), t) == 0;
@@ -662,8 +677,32 @@ public:
 
     void activate(const fcitx::InputMethodEntry &, fcitx::InputContextEvent &event) override {
         ic_ = event.inputContext();
-        ensureConnected();
+        if (!ensureConnected()) notReady(ic_);
         clearState();
+    }
+
+    // 官方引擎（minime-fetch 下载的）在不在：不在就是还没完成首次设置
+    static bool officialEnginePresent() {
+        const char *x = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
+        std::string base = x && *x ? std::string(x) : std::string(h ? h : "") + "/.local/share";
+        return access((base + "/minime/official/win/3.0.1.35/libwxhld.dll").c_str(), F_OK) == 0;
+    }
+
+    // 连不上引擎服务：在光标处提示原因（之前什么都不说，打的字母全被吞掉，看起来就是坏了）。
+    // 官方文件还没下载：本次 fcitx5 运行期间第一次遇到时直接打开设置程序的引导页。提示最多 20 秒一次。
+    void notReady(fcitx::InputContext *ic) {
+        const auto now = std::chrono::steady_clock::now();
+        if (notReadyAt_ != std::chrono::steady_clock::time_point{} && now - notReadyAt_ < std::chrono::seconds(20)) return;
+        notReadyAt_ = now;
+        if (!officialEnginePresent()) {
+            if (ic) showInfo(ic, "MinIME 还没准备好：请在「MinIME 设置」里下载官方文件");
+            if (!welcomeOpened_) {
+                welcomeOpened_ = true;
+                fcitx::startProcess({"minime-settings", "--welcome"});
+            }
+        } else if (ic) {
+            showInfo(ic, "MinIME 引擎服务没有运行：在「MinIME 设置 → 关于」里重启");
+        }
     }
     void deactivate(const fcitx::InputMethodEntry &, fcitx::InputContextEvent &event) override {
         // 切走输入法：丢弃未完成的组合（引擎也要清，否则下次接着旧拼音打）
@@ -858,7 +897,7 @@ public:
             } else if (sym >= FcitxKey_KP_1 && sym <= FcitxKey_KP_9) {
                 if (int(sym - FcitxKey_KP_1) < pageSize_)   // 小键盘数字和主键盘一样选词（之前被吞掉）
                     selectCandidate(currentPage() * pageSize_ + int(sym - FcitxKey_KP_1));
-            } else if (isKeypad(sym)) {
+            } else if (isKeypad(key)) {
                 // 小键盘的 . + - * / 等：先上屏当前候选，后面跟原字符（不换成中文标点）
                 if (uni >= 0x20 && uni < 0x7f) finishWithPunct(std::string(1, char(uni)));
             } else if (sym == FcitxKey_space) {
@@ -890,6 +929,12 @@ public:
         }
 
         // 没有组合时（CapsLock 开启时 Shift+字母 会产生小写的 a..z 且 shift=true，同样进组合）
+        // 引擎服务连不上：字母照常交给应用（至少还能打英文），并提示原因，不能吞掉
+        if (((sym >= FcitxKey_a && sym <= FcitxKey_z) || (sym >= FcitxKey_A && sym <= FcitxKey_Z)) && !ensureConnected()) {
+            notReady(ic);
+            passThrough(keyEvent, ic);
+            return;
+        }
         if (sym >= FcitxKey_a && sym <= FcitxKey_z) {
             keyEvent.filterAndAccept();
             sendContext(ic);            // 新组合开始：先告诉引擎光标前后是什么
@@ -903,7 +948,7 @@ public:
             return;
         }
         // 数字、空格、回车、退格、方向键等原样交给应用；标点换成中文标点（英文标点模式下也原样交给应用）
-        if (isAsciiDigit(uni) || isKeypad(sym)) {
+        if (isAsciiDigit(uni) || isKeypad(key)) {
             passThrough(keyEvent, ic);  // 汉字后面直接打数字：按开关补空格；小键盘一律原样
             return;
         }
@@ -1010,6 +1055,8 @@ private:
     MinimeConfig config_;
     int pageSize_ = 9;
     bool shiftAlone_ = false;   // Shift 按下后还没按别的键
+    std::chrono::steady_clock::time_point notReadyAt_{};   // 上次提示「引擎没准备好」的时间
+    bool welcomeOpened_ = false;      // 本次运行已经打开过设置引导
 
     bool isComposing() const { return !candidates_.empty() || !pending_.empty(); }
     bool compSelected_ = false;  // 组合中按了 Ctrl+A：拼音全选，接着按退格/Delete 清空

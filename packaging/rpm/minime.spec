@@ -3,7 +3,7 @@
 # 构建时 cargo 要联网取依赖；Rust 需要较新的 stable（发行版自带的太旧时用 rustup）。
 
 Name:           minime
-Version:        0.2.2
+Version:        0.2.3
 Release:        1%{?dist}
 Summary:        Native Linux fcitx5 input method running the WeType engine
 License:        MPL-2.0
@@ -42,14 +42,15 @@ make install DESTDIR=%{buildroot} PREFIX=%{_prefix} LIBDIR=%{_libdir} USERUNITDI
 %post
 if [ "$1" -eq 1 ]; then
 cat <<'MSG'
-MinIME 已安装。接下来以普通用户身份运行（不要用 sudo）：
-  minime-fetch
-它会从腾讯官方下载引擎和整句模型，启动引擎服务，并把 MinIME 加进 fcitx5 的输入法列表。
-fcitx5 要先设为系统的输入法（KDE：系统设置 → 键盘 → 虚拟键盘 → Fcitx 5），然后按 Ctrl+Space 切换。
+MinIME 已安装。接下来以普通用户身份（不要用 sudo）：
+  1. 把 fcitx5 设为系统的输入法（KDE：系统设置 → 键盘 → 虚拟键盘 → Fcitx 5；其他桌面见下面的链接），重新登录；
+  2. 打开「MinIME 设置」（应用菜单里，或运行 minime-settings），按引导从腾讯官方下载引擎等文件，
+     下载完会自动启动引擎服务、把 MinIME 加进 fcitx5（也可以在终端运行 minime-fetch，效果一样）；
+  3. 按 Ctrl+Space 切换到 MinIME。
 详见 https://github.com/viewv/minime#安装
 MSG
 else
-  echo "MinIME 已更新：运行 minime-fetch setup（重启引擎服务），再重新登录或重启 fcitx5 生效"
+  echo "MinIME 已更新：运行 minime-fetch setup（或在「MinIME 设置 → 模型」里点「重新配置」）重启引擎服务，再重新登录或重启 fcitx5 生效"
 fi
 
 %files
@@ -70,6 +71,10 @@ fi
 %{_datadir}/applications/minime-settings.desktop
 
 %changelog
+* Thu Dec 03 2026 MinIME contributors - 0.2.3-1
+- Recognise keypad keys by keycode too (XKB kpdl dotoss/commaoss layouts)
+- When the engine service is unreachable, pass keys through and show a hint; open the setup wizard if official files are missing
+- Settings: copy diagnostics for bug reports; updated post-install hints
 * Tue Dec 01 2026 MinIME contributors - 0.2.2-1
 - Keypad keys always type their own characters (keypad . no longer becomes the Chinese full stop); keypad digits select candidates while typing pinyin
 * Thu Nov 19 2026 MinIME contributors - 0.2.1-1

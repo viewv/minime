@@ -8,6 +8,7 @@
 //! 跨设备功能通过 minime-netd 的控制 socket。
 
 mod conf;
+mod diag;
 mod dicts;
 mod fetch;
 mod netd;
@@ -1500,6 +1501,16 @@ impl Settings {
         c
     }
 
+    /// 复制诊断信息到剪贴板（反馈问题时贴进 Issue）
+    fn copy_diagnostics(&mut self, cx: &mut Context<Self>) {
+        let st = service_states();
+        let services: Vec<(&str, String)> = SERVICES.iter().zip(st.iter()).map(|((_, name, _), s)| (*name, s.clone())).collect();
+        let text = diag::collect(&services);
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.toast = Some(("诊断信息已复制，可以粘贴到 GitHub Issue 里".into(), true, Instant::now()));
+        cx.notify();
+    }
+
     fn page_about(&self, cx: &mut Context<Self>) -> Div {
         let item = |k: &'static str, v: String, last: bool| row(k, None, div().text_size(px(13.)).text_color(rgb(TEXT2)).child(v), last);
         div()
@@ -1508,6 +1519,13 @@ impl Settings {
             .gap(px(12.))
             .child(section_title("服务"))
             .child(self.services_card(cx))
+            .child(section_title("反馈问题"))
+            .child(card().child(row(
+                "复制诊断信息",
+                Some("版本、系统、键盘布局、服务状态和最近的日志，已去掉用户名、主机名和设备标识。反馈问题时贴到 GitHub Issue 里".into()),
+                Button::new("diag-copy").label("复制").small().outline().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_diagnostics(cx))),
+                true,
+            )))
             .child(section_title("版本"))
             .child(
                 card()
